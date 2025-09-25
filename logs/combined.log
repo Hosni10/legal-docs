@@ -183,3 +183,50 @@
 {"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:09:10"}
 {"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:09:10"}
 {"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:09:10"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:15:24"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:15:24"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:15:24"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:15:41"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:15:41"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:15:41"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:15:48"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:15:48"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:15:48"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:16:06"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:16:06"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:16:06"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:16:12"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:16:12"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:16:12"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:16:17"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:16:17"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:16:17"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:16:22"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:16:22"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:16:22"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:16:35"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:16:35"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:16:35"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 11:16:43"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 11:16:43"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 11:16:43"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 18:36:33"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 18:36:33"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 18:36:33"}
+{"level":"info","message":"GET /api/v1/documents/type/fatwa - ::1","service":"legal-docs-api","timestamp":"2025-09-25 18:58:37"}
+{"level":"info","message":"GET /api/v1/documents/type/fatwa - ::1","service":"legal-docs-api","timestamp":"2025-09-25 18:59:03"}
+{"level":"info","message":"GET /api/v1/documents/type/search - ::1","service":"legal-docs-api","timestamp":"2025-09-25 18:59:24"}
+{"level":"info","message":"GET /api/v1/documents/search - ::1","service":"legal-docs-api","timestamp":"2025-09-25 21:18:19"}
+{"level":"info","message":"GET /api/v1/documents/search - ::1","service":"legal-docs-api","timestamp":"2025-09-25 21:18:42"}
+{"level":"info","message":"GET /api/v1/documents/search - ::1","service":"legal-docs-api","timestamp":"2025-09-25 21:18:56"}
+{"level":"info","message":"GET /api/v1/search - ::1","service":"legal-docs-api","timestamp":"2025-09-25 21:20:44"}
+{"level":"info","message":"GET /api/v1/search - ::1","service":"legal-docs-api","timestamp":"2025-09-25 21:21:55"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 21:23:37"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 21:23:37"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 21:23:37"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 21:23:45"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 21:23:45"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 21:23:45"}
+{"level":"info","message":"MongoDB connected successfully to legal_docs","service":"legal-docs-api","timestamp":"2025-09-25 21:41:38"}
+{"level":"info","message":"Server running on port 5000 in dev mode","service":"legal-docs-api","timestamp":"2025-09-25 21:41:38"}
+{"level":"info","message":"API available at http://localhost:5000/api/v1","service":"legal-docs-api","timestamp":"2025-09-25 21:41:38"}

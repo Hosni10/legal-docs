@@ -17,12 +17,9 @@ export class SearchController {
     try {
       const { q, type, page = 1, limit = 20, minScore = 0.1, sortBy = "relevance" } = req.query
 
-      if (!q || typeof q !== "string" || q.trim().length === 0) {
-        return ResponseUtil.validationError(res, "Search query is required")
-      }
 
       const searchOptions = {
-        query: q.trim(),
+        query: q as string,
         type: type as string,
         page: Number.parseInt(page as string),
         limit: Math.min(Number.parseInt(limit as string), 100),

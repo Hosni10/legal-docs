@@ -1,34 +1,50 @@
 import mongoose, { Schema, type Document, type Types } from "mongoose"
 
-// Legislation specific interface
+// Legislation specific interface (renamed to ILaw for consistency)
 export interface ILegislation extends Document {
   _id: Types.ObjectId
   documentId: Types.ObjectId
   lawNumber: string
-  year: number
-  issuedDate: Date
-  effectiveDate?: Date
-  publishedDate?: Date
-  issuingAuthority: string
-  officialGazette?: {
-    issue: string
-    date: Date
-    page?: number
+  issuanceDate: Date
+  publicationDate: Date
+  effectiveDate: Date
+  officialGazette: {
+    number?: string
+    supplement?: string
+    part?: string
   }
-  subject: string
-  preamble?: string
-  articles: Array<{
-    number: string
+  issuingAuthority: string
+  signature: {
+    name?: string
     title?: string
+  }
+  preamble: string
+  articles: Array<{
+    articleNumber: string
     content: string
     amendments?: Array<{
       date: Date
       description: string
-      originalText?: string
-      newText?: string
+      amendingLaw: string
     }>
   }>
-  status: "active" | "repealed" | "amended" | "suspended"
+  lawType: 'قانون' | 'مرسوم بقانون' | 'لائحة تنفيذية' | 'قرار جمهوري' | 'قرار وزاري'
+  subject: string
+  category: 'مدني' | 'جنائي' | 'تجاري' | 'إداري' | 'دستوري' | 'مالي' | 'عمل' | 'أخرى'
+  relatedLaws: Array<{
+    lawNumber: string
+    year: number
+    relationship: string
+  }>
+  amendments: Array<{
+    amendingLaw: {
+      number: string
+      year: number
+    }
+    date: Date
+    description: string
+    affectedArticles: string[]
+  }>
   createdAt: Date
   updatedAt: Date
 }
@@ -36,108 +52,113 @@ export interface ILegislation extends Document {
 // Legislation Schema
 const LegislationSchema = new Schema<ILegislation>(
   {
+    // Reference to core document
     documentId: {
       type: Schema.Types.ObjectId,
-      ref: "Document",
+      ref: 'Document',
       required: true,
-      unique: true,
-      index: true,
+      unique: true
     },
+    
+    // Law Identification (based on header structure)
     lawNumber: {
       type: String,
       required: true,
-      trim: true,
-      index: true,
+      trim: true // e.g., "1"
     },
-    year: {
-      type: Number,
-      required: true,
-      index: true,
-    },
-    issuedDate: {
+    
+    // Dates (extracted from header)
+    issuanceDate: {
       type: Date,
-      required: true,
-      index: true,
+      required: true // الصادر بتاريخ
+    },
+    publicationDate: {
+      type: Date,
+      required: true // نشر بتاريخ
     },
     effectiveDate: {
       type: Date,
-      index: true,
+      required: true // يعمل به إعتباراً من
     },
-    publishedDate: {
-      type: Date,
-      index: true,
+    
+    // Official Gazette (الجريدة الرسمية)
+    officialGazette: {
+      number: String, // e.g., "3"
+      supplement: String, // مكرر
+      part: String // e.g., "(هـ)"
     },
+    
+    // Authority and Signature (based on document structure)
     issuingAuthority: {
       type: String,
-      required: true,
-      trim: true,
-      index: true,
+      default: 'رئيس الجمهورية'
     },
-    officialGazette: {
-      issue: {
-        type: String,
-        trim: true,
-      },
-      date: Date,
-      page: Number,
+    signature: {
+      name: String, // e.g., "عبد الفتاح السيسي"
+      title: String // e.g., "رئيس الجمهورية"
     },
-    subject: {
-      type: String,
-      required: true,
-      trim: true,
-      maxlength: 1000,
-    },
+    
+    // Preamble (الديباجة) - standard legal opening
     preamble: {
       type: String,
-      trim: true,
+      required: true // e.g., "باسم الشعب، رئيس الجمهورية، قرر مجلس النواب القانون الآتي نصه، وقد أصدرناه:"
     },
-    articles: [
-      {
-        number: {
-          type: String,
-          required: true,
-          trim: true,
-        },
-        title: {
-          type: String,
-          trim: true,
-        },
-        content: {
-          type: String,
-          required: true,
-        },
-        amendments: [
-          {
-            date: {
-              type: Date,
-              required: true,
-            },
-            description: {
-              type: String,
-              required: true,
-            },
-            originalText: String,
-            newText: String,
-          },
-        ],
+    
+    // Articles (المواد) - structured content
+    articles: [{
+      articleNumber: {
+        type: String,
+        required: true // e.g., "1", "2", "3", "4"
       },
-    ],
-    status: {
+      content: {
+        type: String,
+        required: true // Full article text content
+      },
+      // Track any amendments to this specific article
+      amendments: [{
+        date: Date,
+        description: String,
+        amendingLaw: String
+      }]
+    }],
+    
+    // Law Type
+    lawType: {
       type: String,
-      enum: ["active", "repealed", "amended", "suspended"],
-      default: "active",
-      index: true,
+      enum: ['قانون', 'مرسوم بقانون', 'لائحة تنفيذية', 'قرار جمهوري', 'قرار وزاري'],
+      default: 'قانون'
     },
+    
+    // Subject Matter
+    subject: {
+      type: String,
+      required: true
+    },
+    category: {
+      type: String,
+      enum: ['مدني', 'جنائي', 'تجاري', 'إداري', 'دستوري', 'مالي', 'عمل', 'أخرى']
+    },
+    
+    // Related Laws
+    relatedLaws: [{
+      lawNumber: String,
+      year: Number,
+      relationship: String // يعدل، يلغي، يستبدل
+    }],
+    
   },
   {
     timestamps: true,
-    collection: "legislations",
-  },
+    collection: 'laws'
+  }
 )
 
 // Compound indexes
-LegislationSchema.index({ lawNumber: 1, year: 1 }, { unique: true })
-LegislationSchema.index({ issuingAuthority: 1, year: -1 })
-LegislationSchema.index({ status: 1, effectiveDate: -1 })
+LegislationSchema.index({ lawNumber: 1 }, { unique: true })
+LegislationSchema.index({ issuingAuthority: 1, lawType: 1 })
+LegislationSchema.index({ effectiveDate: -1, category: 1 })
+LegislationSchema.index({ issuanceDate: -1, lawType: 1 })
+LegislationSchema.index({ subject: "text", preamble: "text", "articles.content": "text" })
 
 export const LegislationModel = mongoose.model<ILegislation>("Legislation", LegislationSchema)
+

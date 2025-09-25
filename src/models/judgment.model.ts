@@ -4,50 +4,25 @@ import mongoose, { Schema, type Document, type Types } from "mongoose"
 export interface IJudgment extends Document {
   _id: Types.ObjectId
   documentId: Types.ObjectId
+  court: string
+  courtType: 'مدني' | 'جنائي' | 'إداري' | 'دستوري' | 'عسكري' | 'أخرى'
   caseNumber: string
-  year: number
-  court: {
-    name: string
-    level: "supreme" | "appeal" | "first_instance" | "administrative" | "constitutional"
-    location?: string
+  sessionDate: Date
+  technicalOffice: {
+    volume?: number
+    partNumber?: number
+    pageNumber?: number
+    ruleNumber?: number
   }
-  judgmentDate: Date
-  sessionDate?: Date
-  judges: Array<{
-    name: string
-    role: "president" | "member" | "rapporteur"
+  referenceNumber?: string
+  courtComposition: string
+  legalPrinciples: Array<{
+    principleNumber?: number
+    title: string
+    content: string
   }>
-  parties: {
-    plaintiffs: Array<{
-      name: string
-      type: "individual" | "company" | "government" | "organization"
-      representative?: string
-    }>
-    defendants: Array<{
-      name: string
-      type: "individual" | "company" | "government" | "organization"
-      representative?: string
-    }>
-  }
-  caseType: string
-  subject: string
   facts: string
-  legalPrinciples: string[]
   reasoning: string
-  ruling: string
-  costs?: {
-    amount: number
-    currency: string
-    paidBy: "plaintiff" | "defendant" | "shared"
-  }
-  references: Array<{
-    type: "law" | "precedent" | "regulation" | "constitution"
-    citation: string
-    relevance: string
-  }>
-  keywords: string[]
-  precedentValue: "binding" | "persuasive" | "none"
-  status: "final" | "appealed" | "under_review" | "overturned"
   createdAt: Date
   updatedAt: Date
 }
@@ -55,197 +30,92 @@ export interface IJudgment extends Document {
 // Judgment Schema
 const JudgmentSchema = new Schema<IJudgment>(
   {
+    // Reference to core document
     documentId: {
       type: Schema.Types.ObjectId,
-      ref: "Document",
+      ref: 'Document',
       required: true,
-      unique: true,
-      index: true,
+      unique: true
     },
+    court: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    courtType: {
+      type: String,
+      required: true,
+      enum: ['مدني', 'جنائي', 'إداري', 'دستوري', 'عسكري', 'أخرى']
+    },
+    
+    // Case Details
     caseNumber: {
       type: String,
       required: true,
-      trim: true,
-      index: true,
-    },
-    year: {
-      type: Number,
-      required: true,
-      index: true,
-    },
-    court: {
-      name: {
-        type: String,
-        required: true,
-        trim: true,
-        index: true,
-      },
-      level: {
-        type: String,
-        enum: ["supreme", "appeal", "first_instance", "administrative", "constitutional"],
-        required: true,
-        index: true,
-      },
-      location: {
-        type: String,
-        trim: true,
-      },
-    },
-    judgmentDate: {
-      type: Date,
-      required: true,
-      index: true,
+      trim: true
     },
     sessionDate: {
       type: Date,
-      index: true,
+      required: true
     },
-    judges: [
-      {
-        name: {
-          type: String,
-          required: true,
-          trim: true,
-        },
-        role: {
-          type: String,
-          enum: ["president", "member", "rapporteur"],
-          required: true,
-        },
+    
+    // Technical Office Information
+    technicalOffice: {
+      volume: Number,
+      partNumber: Number,
+      pageNumber: Number,
+      ruleNumber: Number
+    },
+    
+    // Reference Number
+    referenceNumber: {
+      type: String,
+      trim: true
+    },
+    
+    // Court Composition (الهيئة)
+    courtComposition: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    
+    // Legal Principles (المبادئ القانونية)
+    legalPrinciples: [{
+      principleNumber: Number,
+      title: {
+        type: String,
+        required: true
       },
-    ],
-    parties: {
-      plaintiffs: [
-        {
-          name: {
-            type: String,
-            required: true,
-            trim: true,
-          },
-          type: {
-            type: String,
-            enum: ["individual", "company", "government", "organization"],
-            required: true,
-          },
-          representative: {
-            type: String,
-            trim: true,
-          },
-        },
-      ],
-      defendants: [
-        {
-          name: {
-            type: String,
-            required: true,
-            trim: true,
-          },
-          type: {
-            type: String,
-            enum: ["individual", "company", "government", "organization"],
-            required: true,
-          },
-          representative: {
-            type: String,
-            trim: true,
-          },
-        },
-      ],
-    },
-    caseType: {
-      type: String,
-      required: true,
-      trim: true,
-      index: true,
-    },
-    subject: {
-      type: String,
-      required: true,
-      trim: true,
-      maxlength: 1000,
-    },
+      content: {
+        type: String,
+        required: true
+      },
+    }],
+    
+    // Facts (الوقائع)
     facts: {
       type: String,
-      required: true,
+      required: true
     },
-    legalPrinciples: [
-      {
-        type: String,
-        trim: true,
-      },
-    ],
+    
+    // Reasoning (الحيثيات)
     reasoning: {
       type: String,
-      required: true,
-    },
-    ruling: {
-      type: String,
-      required: true,
-    },
-    costs: {
-      amount: {
-        type: Number,
-        min: 0,
-      },
-      currency: {
-        type: String,
-        default: "EGP",
-      },
-      paidBy: {
-        type: String,
-        enum: ["plaintiff", "defendant", "shared"],
-      },
-    },
-    references: [
-      {
-        type: {
-          type: String,
-          enum: ["law", "precedent", "regulation", "constitution"],
-          required: true,
-        },
-        citation: {
-          type: String,
-          required: true,
-          trim: true,
-        },
-        relevance: {
-          type: String,
-          required: true,
-          trim: true,
-        },
-      },
-    ],
-    keywords: [
-      {
-        type: String,
-        trim: true,
-        lowercase: true,
-      },
-    ],
-    precedentValue: {
-      type: String,
-      enum: ["binding", "persuasive", "none"],
-      default: "none",
-      index: true,
-    },
-    status: {
-      type: String,
-      enum: ["final", "appealed", "under_review", "overturned"],
-      default: "final",
-      index: true,
-    },
+      required: true
+    }
   },
   {
     timestamps: true,
-    collection: "judgments",
-  },
+    collection: 'judgments'
+  }
 )
 
 // Compound indexes
-JudgmentSchema.index({ caseNumber: 1, year: 1 }, { unique: true })
-JudgmentSchema.index({ "court.name": 1, "court.level": 1 })
-JudgmentSchema.index({ judgmentDate: -1, "court.level": 1 })
-JudgmentSchema.index({ caseType: 1, precedentValue: 1 })
-JudgmentSchema.index({ keywords: 1 })
+JudgmentSchema.index({ caseNumber: 1 }, { unique: true })
+JudgmentSchema.index({ court: 1, courtType: 1 })
+JudgmentSchema.index({ sessionDate: -1, courtType: 1 })
+JudgmentSchema.index({ "technicalOffice.volume": 1, "technicalOffice.ruleNumber": 1 })
+JudgmentSchema.index({ facts: "text", reasoning: "text", "legalPrinciples.content": "text" })
 
 export const JudgmentModel = mongoose.model<IJudgment>("Judgment", JudgmentSchema)

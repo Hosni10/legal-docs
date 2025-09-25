@@ -74,13 +74,6 @@ parseDocument.ts      # Document parsing script (outside src)
    # Edit .env with your configuration
    \`\`\`
 
-4. **Start MongoDB**
-   \`\`\`bash
-   # Using Docker
-   docker run -d -p 27017:27017 --name mongodb mongo:latest
-   
-   # Or use your local MongoDB installation
-   \`\`\`
 
 ## Usage
 
@@ -127,16 +120,16 @@ npm run parse ./documents
 
 \`\`\`bash
 # Search for documents
-curl "http://localhost:3000/api/v1/search?q=قانون&type=legislation&page=1&limit=10"
+curl "http://localhost:5000/api/v1/search?q=قانون&type=legislation&page=1&limit=10"
 
 # Get document by ID
-curl "http://localhost:3000/api/v1/documents/507f1f77bcf86cd799439011"
+curl "http://localhost:5000/api/v1/documents/507f1f77bcf86cd799439011"
 
 # Get legislation documents
-curl "http://localhost:3000/api/v1/documents/type/legislation?page=1&limit=20"
+curl "http://localhost:5000/api/v1/documents/type/legislation?page=1&limit=20"
 
 # Advanced search
-curl "http://localhost:3000/api/v1/search/advanced?q=محكمة&type=judgment&dateFrom=2020-01-01&dateTo=2023-12-31"
+curl "http://localhost:5000/api/v1/search/advanced?q=محكمة&type=judgment&dateFrom=2020-01-01&dateTo=2023-12-31"
 \`\`\`
 
 ## Database Schema
