@@ -1,9 +1,22 @@
 import mammoth from "mammoth"
 import fs from "fs/promises"
 import path from "path"
-import { DocumentModel, LegislationModel, JudgmentModel, FatwaModel, DocumentType } from "./src/models"
+import { DocumentModel, LegislationModel, JudgmentModel, FatwaModel, DocumentType, DocumentStatus } from "./src/models"
 import DatabaseConfig from "./src/config/db.config"
 import logger from "./src/utils/logger"
+
+// Parser interfaces
+interface ParsedDocument {
+  title: string
+  content: string
+  type: DocumentType
+  metadata: {
+    extractedAt: Date
+    extractionMethod: string
+    confidence: number
+    processingTime: number
+  }
+}
 
 interface ParsingResult {
   success: boolean
@@ -80,14 +93,6 @@ class DocumentParser {
       logger.info(`Processing file: ${fileName}`)
       this.processingStats.total++
 
-      // Check if file already exists in database
-      const existingDoc = await DocumentModel.findOne({ originalFileName: fileName })
-      if (existingDoc) {
-        logger.info(`File ${fileName} already exists, skipping...`)
-        this.processingStats.skipped++
-        return
-      }
-
       // Extract text from DOCX
       const extractedText = await this.extractTextFromDocx(filePath)
 
@@ -98,7 +103,7 @@ class DocumentParser {
       const parsingResult = await this.parseByType(extractedText, documentType, fileName)
 
       if (parsingResult.success) {
-        // Save to database
+        // Save to database (will override if exists)
         await this.saveToDatabase(parsingResult, filePath, processingStartTime)
         this.processingStats.successful++
         logger.info(`Successfully processed: ${fileName}`)
@@ -135,120 +140,127 @@ class DocumentParser {
    * Determine document type based on content and filename
    */
   private determineDocumentType(content: string, fileName: string): DocumentType {
-    const contentLower = content.toLowerCase()
     const fileNameLower = fileName.toLowerCase()
 
-    // Check for legislation indicators
-    if (this.isLegislation(contentLower, fileNameLower)) {
+    // Check filename first for explicit indicators
+    if (fileNameLower.includes("فتوى") || fileNameLower.includes("fatwa")) {
+      return DocumentType.FATWA
+    }
+    if (
+      fileNameLower.includes("حكم") ||
+      fileNameLower.includes("judgment") ||
+      fileNameLower.includes("طعن") ||
+      fileNameLower.includes("قضية")
+    ) {
+      return DocumentType.JUDGMENT
+    }
+    if (fileNameLower.includes("قانون") || fileNameLower.includes("law") || fileNameLower.includes("مرسوم")) {
       return DocumentType.LEGISLATION
     }
 
-    // Check for judgment indicators
-    if (this.isJudgment(contentLower, fileNameLower)) {
+    // Check content with improved logic
+    const fatwaScore = this.calculateFatwaScore(content)
+    const judgmentScore = this.calculateJudgmentScore(content)
+    const legislationScore = this.calculateLegislationScore(content)
+
+
+    // Return type with highest score
+    if (fatwaScore > judgmentScore && fatwaScore > legislationScore) {
+      return DocumentType.FATWA
+    }
+    if (judgmentScore > legislationScore) {
       return DocumentType.JUDGMENT
     }
 
-    // Check for fatwa indicators
-    if (this.isFatwa(contentLower, fileNameLower)) {
-      return DocumentType.FATWA
-    }
-
-    // Default to legislation if uncertain
-    logger.warn(`Could not determine document type for ${fileName}, defaulting to legislation`)
     return DocumentType.LEGISLATION
   }
 
   /**
-   * Check if document is legislation
+   * Calculate fatwa detection score
    */
-  private isLegislation(content: string, fileName: string): boolean {
-    const legislationKeywords = [
-      "قانون",
-      "مرسوم",
-      "لائحة",
-      "قرار",
-      "جمهورية مصر العربية",
-      "رئيس الجمهورية",
-      "مجلس النواب",
-      "الجريدة الرسمية",
-      "يعمل به",
-      "ينشر",
-      "المادة",
-      "الباب",
-      "الفصل",
-    ]
-
-    const fileNameKeywords = ["قانون", "law", "مرسوم", "decree"]
-
-    return (
-      this.containsKeywords(content, legislationKeywords, 3) || this.containsKeywords(fileName, fileNameKeywords, 1)
-    )
-  }
-
-  /**
-   * Check if document is judgment
-   */
-  private isJudgment(content: string, fileName: string): boolean {
-    const judgmentKeywords = [
-      "محكمة",
-      "حكم",
-      "قضية",
-      "طعن",
-      "استئناف",
-      "نقض",
-      "المحكمة",
-      "القاضي",
-      "المستشار",
-      "الحكم",
-      "الطاعن",
-      "المطعون ضده",
-      "الدائرة",
-      "الجلسة",
-      "برئاسة",
-    ]
-
-    const fileNameKeywords = ["حكم", "judgment", "محكمة", "court", "طعن"]
-
-    return this.containsKeywords(content, judgmentKeywords, 3) || this.containsKeywords(fileName, fileNameKeywords, 1)
-  }
-
-  /**
-   * Check if document is fatwa
-   */
-  private isFatwa(content: string, fileName: string): boolean {
+  private calculateFatwaScore(content: string): number {
+    let score = 0
     const fatwaKeywords = [
-      "فتوى",
-      "دار الإفتاء",
-      "المفتي",
-      "سؤال",
-      "جواب",
-      "الإفتاء",
-      "فضيلة",
-      "الشيخ",
-      "السؤال",
-      "الجواب",
-      "الحكم الشرعي",
-      "الدليل",
-      "المراجع",
+      { keyword: "فتوى", weight: 10 },
+      { keyword: "دار الإفتاء", weight: 15 },
+      { keyword: "المفتي", weight: 10 },
+      { keyword: "السؤال", weight: 5 },
+      { keyword: "الجواب", weight: 5 },
+      { keyword: "الإفتاء", weight: 8 },
+      { keyword: "فضيلة", weight: 3 },
+      { keyword: "الشيخ", weight: 2 },
+      { keyword: "الحكم الشرعي", weight: 7 },
+      { keyword: "الدليل", weight: 3 },
     ]
 
-    const fileNameKeywords = ["فتوى", "fatwa", "إفتاء", "مفتي"]
-
-    return this.containsKeywords(content, fatwaKeywords, 2) || this.containsKeywords(fileName, fileNameKeywords, 1)
-  }
-
-  /**
-   * Check if text contains minimum number of keywords
-   */
-  private containsKeywords(text: string, keywords: string[], minCount: number): boolean {
-    let count = 0
-    for (const keyword of keywords) {
-      if (text.includes(keyword)) {
-        count++
-        if (count >= minCount) return true
+    for (const { keyword, weight } of fatwaKeywords) {
+      if (content.includes(keyword)) {
+        score += weight
       }
     }
-    return false
+
+    return score
+  }
+
+  /**
+   * Calculate judgment detection score
+   */
+  private calculateJudgmentScore(content: string): number {
+    let score = 0
+    const judgmentKeywords = [
+      { keyword: "محكمة النقض", weight: 15 },
+      { keyword: "محكمة", weight: 8 },
+      { keyword: "الطعن رقم", weight: 12 },
+      { keyword: "طعن", weight: 5 },
+      { keyword: "القضية", weight: 5 },
+      { keyword: "الطاعن", weight: 7 },
+      { keyword: "المطعون ضده", weight: 7 },
+      { keyword: "المستشار", weight: 5 },
+      { keyword: "برئاسة", weight: 5 },
+      { keyword: "الحكم", weight: 3 },
+      { keyword: "الدائرة", weight: 4 },
+      { keyword: "الجلسة", weight: 3 },
+      { keyword: "الوقائع", weight: 5 },
+      { keyword: "الحيثيات", weight: 5 },
+    ]
+
+    for (const { keyword, weight } of judgmentKeywords) {
+      if (content.includes(keyword)) {
+        score += weight
+      }
+    }
+
+    return score
+  }
+
+  /**
+   * Calculate legislation detection score
+   */
+  private calculateLegislationScore(content: string): number {
+    let score = 0
+    const legislationKeywords = [
+      { keyword: "قانون رقم", weight: 15 },
+      { keyword: "قانون", weight: 5 },
+      { keyword: "مرسوم", weight: 10 },
+      { keyword: "جمهورية مصر العربية", weight: 12 },
+      { keyword: "رئيس الجمهورية", weight: 10 },
+      { keyword: "مجلس النواب", weight: 10 },
+      { keyword: "الجريدة الرسمية", weight: 10 },
+      { keyword: "يعمل به", weight: 8 },
+      { keyword: "ينشر", weight: 5 },
+      { keyword: "المادة", weight: 3 },
+      { keyword: "الباب", weight: 3 },
+      { keyword: "ديباجة", weight: 7 },
+      { keyword: "باسم الشعب", weight: 8 },
+    ]
+
+    for (const { keyword, weight } of legislationKeywords) {
+      if (content.includes(keyword)) {
+        score += weight
+      }
+    }
+
+    return score
   }
 
   /**
@@ -279,43 +291,70 @@ class DocumentParser {
     const warnings: string[] = []
 
     try {
-      // Extract title
-      const title = this.extractTitle(content) || fileName.replace(".docx", "")
+      const titleMatch =
+        content.match(/جمهورية مصر العربية\s*-\s*([^\n]+)/i) ||
+        content.match(/^([^\n]+قانون[^\n]+)/im) ||
+        content.match(/^([^\n]{10,100})/m)
+      const title = titleMatch ? titleMatch[1].trim() : fileName.replace(".docx", "")
 
-      // Extract law number and year
-      const lawNumberMatch = content.match(/قانون\s+رقم\s+(\d+)\s+لسنة\s+(\d+)/)
-      const lawNumber = lawNumberMatch ? lawNumberMatch[1] : ""
-      const year = lawNumberMatch ? Number.parseInt(lawNumberMatch[2]) : new Date().getFullYear()
+      const lawNumberPatterns = [
+        /قانون\s+رقم\s+(\d+)\s+لسنة\s+(\d{4})/,
+        /رقم\s+(\d+)\s+لسنة\s+(\d{4})/,
+        /القانون\s+رقم\s+(\d+)\s+لسنة\s+(\d{4})/,
+      ]
+
+      let lawNumber = ""
+      let year = new Date().getFullYear()
+
+      for (const pattern of lawNumberPatterns) {
+        const match = content.match(pattern)
+        if (match) {
+          lawNumber = match[1]
+          year = Number.parseInt(match[2])
+          break
+        }
+      }
 
       if (!lawNumber) {
         warnings.push("Could not extract law number")
+        lawNumber = "غير محدد"
       }
 
-      // Extract issuing authority
-      const issuingAuthority = this.extractIssuingAuthority(content) || "غير محدد"
+      const issuingAuthority = this.extractIssuingAuthority(content)
 
-      // Extract dates
       const issuedDate = this.extractIssuedDate(content) || new Date()
       const publishedDate = this.extractPublishedDate(content)
+      const effectiveDate = this.extractEffectiveDate(content)
 
-      // Extract subject
-      const subject = this.extractSubject(content) || title
+      if (!this.extractIssuedDate(content)) {
+        warnings.push("Could not extract issued date, using current date")
+      }
 
-      // Extract articles
-      const articles = this.extractArticles(content)
+      const subjectMatch = content.match(/بشأن\s+([^\n.]+)/i)
+      const subject = subjectMatch ? subjectMatch[1].trim() : title
+
+      const preambleMatch = content.match(/ديباجة\s+(.*?)(?=\n\s*مواد|المادة\s+\d+|$)/is)
+      const preamble = preambleMatch ? preambleMatch[1].trim() : undefined
+
+      const articles = this.extractArticlesWithNumber(content)
+
+      if (articles.length === 0) {
+        warnings.push("No articles found in document")
+      }
 
       const specificData = {
+        // model expects these exact names
         lawNumber,
-        year,
-        issuedDate,
-        publishedDate,
+        issuanceDate: issuedDate,
+        publicationDate: publishedDate ?? issuedDate,
+        effectiveDate: effectiveDate ?? publishedDate ?? issuedDate,
         issuingAuthority,
         subject,
-        articles,
-        amendments: [],
-        relatedLaws: [],
-        status: "active",
+        preamble: preamble ?? "",
+        // transform to expected shape
+        articles: articles.map(a => ({ articleNumber: a.number, content: a.content })),
       }
+
 
       return {
         success: true,
@@ -338,54 +377,70 @@ class DocumentParser {
     const warnings: string[] = []
 
     try {
-      // Extract title
-      const title = this.extractTitle(content) || fileName.replace(".docx", "")
+      const titleMatch =
+        content.match(/جمهورية مصر العربية\s*-\s*([^\n]+)/i) ||
+        content.match(/^([^\n]+محكمة[^\n]+)/im) ||
+        content.match(/^([^\n]{10,100})/m)
+      const title = titleMatch ? titleMatch[1].trim() : fileName.replace(".docx", "")
 
-      // Extract case number and year
-      const caseNumberMatch = content.match(/(?:الطعن|القضية)\s+رقم\s+(\d+)\s+لسنة\s+(\d+)/)
-      const caseNumber = caseNumberMatch ? caseNumberMatch[1] : ""
-      const year = caseNumberMatch ? Number.parseInt(caseNumberMatch[2]) : new Date().getFullYear()
+      const caseNumberPatterns = [
+        /الطعن\s+رقم\s+(\d+)\s+لسنة\s+(\d+)/,
+        /القضية\s+رقم\s+(\d+)\s+لسنة\s+(\d+)/,
+        /رقم\s+(\d+)\s+لسنة\s+(\d+)\s+ق/,
+      ]
+
+      let caseNumber = ""
+      let year = new Date().getFullYear()
+
+      for (const pattern of caseNumberPatterns) {
+        const match = content.match(pattern)
+        if (match) {
+          caseNumber = match[1]
+          year = Number.parseInt(match[2])
+          break
+        }
+      }
 
       if (!caseNumber) {
         warnings.push("Could not extract case number")
+        caseNumber = "غير محدد"
       }
 
-      // Extract court information
-      const court = this.extractCourtInfo(content)
+      const courtInfo = this.extractCourtInfoAsObject(content)
 
-      // Extract judgment date
-      const judgmentDate = this.extractJudgmentDate(content) || new Date()
+      const judgmentDate = this.extractJudgmentDateImproved(content) || new Date()
 
-      // Extract parties
-      const parties = this.extractParties(content)
+      if (!this.extractJudgmentDateImproved(content)) {
+        warnings.push("Could not extract judgment date, using current date")
+      }
 
-      // Extract case type and subject
-      const caseType = this.extractCaseType(content) || "غير محدد"
+      const sessionDate = this.extractSessionDate(content)
+
+      const parties = this.extractPartiesAsObject(content)
+
+      const caseType = this.extractCaseType(content)
+
       const subject = this.extractSubject(content) || title
 
-      // Extract main sections
-      const facts = this.extractFacts(content) || ""
-      const reasoning = this.extractReasoning(content) || ""
-      const ruling = this.extractRuling(content) || ""
+      const facts = this.extractFactsImproved(content) || "لم يتم استخراج الوقائع من المستند"
+      const reasoning = this.extractReasoningImproved(content) || "لم يتم استخراج التسبيب من المستند"
+      const ruling = this.extractRulingImproved(content) || "لم يتم استخراج الحكم من المستند"
+
+      const judges = this.extractJudges(content)
 
       const specificData = {
+        court: courtInfo.name,
+        courtType: this.mapCaseTypeToCourtType(caseType),
         caseNumber,
-        year,
-        court,
-        judgmentDate,
-        parties,
-        caseType,
-        subject,
+        sessionDate: sessionDate ?? judgmentDate ?? new Date(),
+        technicalOffice: {},
+        referenceNumber: undefined,
+        courtComposition: judges.length ? `برئاسة ${judges[0].name}` + (judges.length > 1 ? ` وعضوية ${judges.slice(1).map(j => j.name).join("، ")}` : "") : "",
+        legalPrinciples: [],
         facts,
         reasoning,
-        ruling,
-        judges: [],
-        legalPrinciples: [],
-        references: [],
-        keywords: [],
-        precedentValue: "none",
-        status: "final",
       }
+
 
       return {
         success: true,
@@ -408,53 +463,70 @@ class DocumentParser {
     const warnings: string[] = []
 
     try {
-      // Extract title
-      const title = this.extractTitle(content) || fileName.replace(".docx", "")
+      const titleMatch =
+        content.match(/جمهورية مصر العربية\s*-\s*([^\n]+)/i) ||
+        content.match(/^([^\n]+فتوى[^\n]+)/im) ||
+        content.match(/^([^\n]{10,100})/m)
+      const title = titleMatch ? titleMatch[1].trim() : fileName.replace(".docx", "")
 
-      // Extract fatwa number and year
-      const fatwaNumberMatch = content.match(/(?:فتوى|رقم)\s+(\d+)\s+لسنة\s+(\d+)/)
-      const fatwaNumber = fatwaNumberMatch ? fatwaNumberMatch[1] : ""
-      const year = fatwaNumberMatch ? Number.parseInt(fatwaNumberMatch[2]) : new Date().getFullYear()
+      const fatwaNumberPatterns = [
+        /الفتوى\s+رقم\s+(\d+)\s+لسنة\s+(\d+)/,
+        /فتوى\s+رقم\s+(\d+)\s+لسنة\s+(\d+)/,
+        /رقم\s+(\d+)\s+لسنة\s+(\d+)/,
+      ]
+
+      let fatwaNumber = ""
+      let year = new Date().getFullYear()
+
+      for (const pattern of fatwaNumberPatterns) {
+        const match = content.match(pattern)
+        if (match) {
+          fatwaNumber = match[1]
+          year = Number.parseInt(match[2])
+          break
+        }
+      }
 
       if (!fatwaNumber) {
         warnings.push("Could not extract fatwa number")
+        fatwaNumber = "غير محدد"
       }
 
-      // Extract issuing authority
-      const issuingAuthority = this.extractFatwaIssuingAuthority(content)
+      const issuingAuthority = this.extractFatwaIssuingAuthorityAsObject(content)
 
-      // Extract scholar information
-      const scholar = this.extractScholarInfo(content)
+      const scholar = this.extractScholarInfoAsObject(content)
 
-      // Extract dates
       const issuedDate = this.extractIssuedDate(content) || new Date()
 
-      // Extract subject
+      if (!this.extractIssuedDate(content)) {
+        warnings.push("Could not extract issued date, using current date")
+      }
+
+      const requestDate = this.extractRequestDate(content)
+
       const subject = this.extractSubject(content) || title
 
-      // Extract question and answer
-      const question = this.extractQuestion(content) || ""
-      const answer = this.extractAnswer(content) || content
+      const question = this.extractQuestionImproved(content) || "لم يتم استخراج السؤال من المستند"
+      const answer = this.extractAnswerImproved(content) || "لم يتم استخراج الجواب من المستند"
+
+      const requestor = this.extractRequestorInfo(content)
 
       const specificData = {
-        fatwaNumber,
-        year,
-        issuingAuthority,
-        issuedDate,
-        scholar,
-        requestor: { type: "anonymous" },
+        fatwaNumber: fatwaNumber || "غير محدد",
+        fileNumber: undefined,
+        issuanceDate: issuedDate,
+        sessionDate: requestDate ?? issuedDate,
+        requestingAuthority: {
+          name: requestor.name ?? "غير محدد",
+          title: undefined,
+          ministry: undefined,
+          department: undefined,
+        },
         subject,
-        question,
-        answer,
-        evidence: [],
-        methodology: [],
-        relatedFatwas: [],
-        keywords: [],
-        topics: [],
-        jurisdiction: ["مصر"],
-        language: "arabic",
-        status: "active",
-        confidenceLevel: "probable",
+        facts: question,
+        legalApplication: answer,
+        opinion: answer,
+        fatwaType: 'إدارية' as const,
       }
 
       return {
@@ -470,31 +542,58 @@ class DocumentParser {
     }
   }
 
-  // Helper extraction methods
-  private extractTitle(content: string): string {
-    const lines = content.split("\n").filter((line) => line.trim())
-    return lines[0]?.trim() || ""
-  }
+  private extractArticlesWithNumber(content: string): Array<{ number: string; content: string }> {
+    const articles: Array<{ number: string; content: string }> = []
 
-  private extractIssuingAuthority(content: string): string {
-    const patterns = [/رئيس الجمهورية/, /مجلس النواب/, /مجلس الوزراء/, /الوزير المختص/]
+    // Try multiple patterns for article extraction
+    const patterns = [/المادة\s+(\d+)\s+(.*?)(?=المادة\s+\d+|$)/gs, /مادة\s+(\d+)\s+(.*?)(?=مادة\s+\d+|$)/gs]
 
     for (const pattern of patterns) {
-      const match = content.match(pattern)
-      if (match) return match[0]
+      const matches = Array.from(content.matchAll(pattern))
+      if (matches.length > 0) {
+        for (const match of matches) {
+          const articleNumber = match[1].trim()
+          const articleContent = match[2].trim()
+
+          if (articleContent && articleContent.length > 5) {
+            articles.push({
+              number: articleNumber,
+              content: articleContent,
+            })
+          }
+        }
+        break
+      }
     }
 
-    return "غير محدد"
+    return articles
   }
 
-  private extractIssuedDate(content: string): Date | null {
-    const datePatterns = [
-      /(\d{4})-(\d{2})-(\d{2})/,
-      /(\d{1,2})\/(\d{1,2})\/(\d{4})/,
-      /بتاريخ\s+(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+  private extractCourtInfoAsObject(content: string): { name: string; level: string; location?: string } {
+    const courtPatterns = [
+      { pattern: /محكمة النقض/i, name: "محكمة النقض", level: "supreme" },
+      { pattern: /محكمة الاستئناف/i, name: "محكمة الاستئناف", level: "appeal" },
+      { pattern: /المحكمة الدستورية/i, name: "المحكمة الدستورية العليا", level: "constitutional" },
+      { pattern: /المحكمة الإدارية/i, name: "المحكمة الإدارية العليا", level: "administrative" },
+      { pattern: /محكمة/i, name: "المحكمة", level: "first_instance" },
     ]
 
-    for (const pattern of datePatterns) {
+    for (const { pattern, name, level } of courtPatterns) {
+      if (pattern.test(content)) {
+        return { name, level }
+      }
+    }
+
+    return { name: "غير محدد", level: "first_instance" }
+  }
+
+  private extractSessionDate(content: string): Date | null {
+    const patterns = [
+      /تاريخ الجلسة[:\s]*(\d{4})-(\d{2})-(\d{2})/,
+      /تاريخ الجلسة[:\s]*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+    ]
+
+    for (const pattern of patterns) {
       const match = content.match(pattern)
       if (match) {
         if (pattern.source.includes("-")) {
@@ -508,111 +607,164 @@ class DocumentParser {
     return null
   }
 
-  private extractPublishedDate(content: string): Date | null {
-    const match = content.match(/نشر\s+بتاريخ\s+(\d{4})-(\d{2})-(\d{2})/)
-    if (match) {
-      return new Date(Number.parseInt(match[1]), Number.parseInt(match[2]) - 1, Number.parseInt(match[3]))
-    }
-    return null
-  }
+  private extractPartiesAsObject(content: string): {
+    plaintiffs: Array<{ name: string; type: string; representative?: string }>
+    defendants: Array<{ name: string; type: string; representative?: string }>
+  } {
+    const plaintiffs = []
+    const defendants = []
 
-  private extractSubject(content: string): string {
-    const match = content.match(/بشأن\s+(.+?)(?:\.|$)/)
-    return match ? match[1].trim() : ""
-  }
-
-  private extractArticles(content: string): Array<{ number: string; content: string }> {
-    const articles: Array<{ number: string; content: string }> = []
-    const articleMatches = content.matchAll(/المادة\s+(\d+)\s+(.*?)(?=المادة\s+\d+|$)/gs)
-
-    for (const match of articleMatches) {
-      articles.push({
-        number: match[1],
-        content: match[2].trim(),
+    // Extract plaintiff
+    const plaintiffMatch = content.match(/الطاعن[:\s]*([^\n،]+)/i)
+    if (plaintiffMatch) {
+      plaintiffs.push({
+        name: plaintiffMatch[1].trim(),
+        type: "individual",
       })
     }
 
-    return articles
+    // Extract defendant
+    const defendantMatch = content.match(/المطعون ضده[:\s]*([^\n،]+)/i)
+    if (defendantMatch) {
+      defendants.push({
+        name: defendantMatch[1].trim(),
+        type: "individual",
+      })
+    }
+
+    // Default values if not found
+    if (plaintiffs.length === 0) {
+      plaintiffs.push({ name: "الطاعن", type: "individual" })
+    }
+    if (defendants.length === 0) {
+      defendants.push({ name: "المطعون ضده", type: "individual" })
+    }
+
+    return { plaintiffs, defendants }
   }
 
-  private extractCourtInfo(content: string): any {
-    const courtPatterns = [
-      { pattern: /محكمة النقض/, name: "محكمة النقض", level: "supreme" },
-      { pattern: /محكمة الاستئناف/, name: "محكمة الاستئناف", level: "appeal" },
-      { pattern: /المحكمة الدستورية/, name: "المحكمة الدستورية العليا", level: "constitutional" },
-      { pattern: /المحكمة الإدارية/, name: "المحكمة الإدارية العليا", level: "administrative" },
-    ]
+  private extractJudges(content: string): Array<{ name: string; role: string }> {
+    const judges = []
 
-    for (const { pattern, name, level } of courtPatterns) {
-      if (pattern.test(content)) {
-        return { name, level }
+    // Extract president
+    const presidentMatch = content.match(/برئاسة[:\s]+(?:السيد المستشار\/|المستشار\/|)\s*([^\n،]+)/i)
+    if (presidentMatch) {
+      judges.push({
+        name: presidentMatch[1].trim(),
+        role: "president",
+      })
+    }
+
+    // Extract members
+    const membersMatch = content.match(/وعضوية[:\s]+(?:السادة المستشارين\/|المستشارين\/|)\s*([^\n]+)/i)
+    if (membersMatch) {
+      const memberNames = membersMatch[1].split(/[،,]/)
+      for (const name of memberNames) {
+        const cleanName = name.trim().replace(/\s+نواب رئيس المحكمة.*$/i, "")
+        if (cleanName) {
+          judges.push({
+            name: cleanName,
+            role: "member",
+          })
+        }
       }
     }
 
-    return { name: "غير محدد", level: "first_instance" }
+    return judges
   }
 
-  private extractJudgmentDate(content: string): Date | null {
-    const match = content.match(/تاريخ الجلسة:\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/)
-    if (match) {
-      return new Date(Number.parseInt(match[3]), Number.parseInt(match[2]) - 1, Number.parseInt(match[1]))
-    }
-    return null
-  }
-
-  private extractParties(content: string): any {
-    return {
-      plaintiffs: [{ name: "الطاعن", type: "individual" }],
-      defendants: [{ name: "المطعون ضده", type: "individual" }],
-    }
-  }
-
-  private extractCaseType(content: string): string {
-    const types = ["مدني", "جنائي", "إداري", "دستوري", "تجاري"]
-    for (const type of types) {
-      if (content.includes(type)) return type
-    }
-    return "غير محدد"
-  }
-
-  private extractFacts(content: string): string {
-    const match = content.match(/الوقائع[:\s]+(.*?)(?=الحيثيات|المحكمة|$)/s)
-    return match ? match[1].trim() : ""
-  }
-
-  private extractReasoning(content: string): string {
-    const match = content.match(/الحيثيات[:\s]+(.*?)(?=لذلك|الحكم|$)/s)
-    return match ? match[1].trim() : ""
-  }
-
-  private extractRuling(content: string): string {
-    const match = content.match(/(?:لذلك|الحكم)[:\s]+(.*?)$/s)
-    return match ? match[1].trim() : ""
-  }
-
-  private extractFatwaIssuingAuthority(content: string): any {
+  private extractFatwaIssuingAuthorityAsObject(content: string): { name: string; type: string; location?: string } {
     if (content.includes("دار الإفتاء")) {
-      return { name: "دار الإفتاء المصرية", type: "dar_al_ifta" }
+      return {
+        name: "دار الإفتاء المصرية",
+        type: "dar_al_ifta",
+        location: "مصر",
+      }
     }
-    return { name: "غير محدد", type: "individual_scholar" }
+    if (content.includes("وزارة")) {
+      const ministryMatch = content.match(/وزارة\s+([^\n،]+)/)
+      return {
+        name: ministryMatch ? `وزارة ${ministryMatch[1].trim()}` : "وزارة الأوقاف",
+        type: "ministry",
+      }
+    }
+    return {
+      name: "غير محدد",
+      type: "individual_scholar",
+    }
   }
 
-  private extractScholarInfo(content: string): any {
-    const scholarMatch = content.match(/(?:فضيلة|الشيخ|الدكتور)\s+([^،\n]+)/)
+  private extractScholarInfoAsObject(content: string): { name: string; title: string; qualifications?: string[] } {
+    const scholarPatterns = [/(?:فضيلة|الشيخ|الدكتور|المفتي)\s+([^،\n.]+)/, /(?:رئيس|مفتي)\s+([^،\n.]+)/]
+
+    for (const pattern of scholarPatterns) {
+      const match = content.match(pattern)
+      if (match) {
+        return {
+          name: match[1].trim(),
+          title: "مفتي",
+        }
+      }
+    }
+
     return {
-      name: scholarMatch ? scholarMatch[1].trim() : "غير محدد",
+      name: "غير محدد",
       title: "مفتي",
     }
   }
 
-  private extractQuestion(content: string): string {
-    const match = content.match(/(?:السؤال|سؤال)[:\s]+(.*?)(?=الجواب|جواب|$)/s)
-    return match ? match[1].trim() : ""
+  private extractRequestDate(content: string): Date | null {
+    const patterns = [
+      /تاريخ الطلب[:\s]*(\d{4})-(\d{2})-(\d{2})/,
+      /تاريخ الطلب[:\s]*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+    ]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        if (pattern.source.includes("-")) {
+          return new Date(Number.parseInt(match[1]), Number.parseInt(match[2]) - 1, Number.parseInt(match[3]))
+        } else {
+          return new Date(Number.parseInt(match[3]), Number.parseInt(match[2]) - 1, Number.parseInt(match[1]))
+        }
+      }
+    }
+
+    return null
   }
 
-  private extractAnswer(content: string): string {
-    const match = content.match(/(?:الجواب|جواب)[:\s]+(.*?)$/s)
-    return match ? match[1].trim() : content
+  private extractRequestorInfo(content: string): { name?: string; type: string; location?: string } {
+    // Look for requesting authority/entity
+    const requestorPatterns = [/الجهة[:\s]+([^\n]+)/i, /السائل[:\s]+([^\n]+)/i, /المستفتي[:\s]+([^\n]+)/i]
+
+    for (const pattern of requestorPatterns) {
+      const match = content.match(pattern)
+      if (match) {
+        const name = match[1].trim()
+        // Determine type based on name
+        if (name.includes("وزارة") || name.includes("هيئة") || name.includes("مصلحة")) {
+          return {
+            name,
+            type: "government",
+          }
+        }
+        if (name.includes("شركة") || name.includes("مؤسسة")) {
+          return {
+            name,
+            type: "organization",
+          }
+        }
+        return {
+          name,
+          type: "individual",
+        }
+      }
+    }
+
+    // Default to anonymous if not found
+    return {
+      type: "anonymous",
+    }
   }
 
   /**
@@ -622,24 +774,39 @@ class DocumentParser {
     try {
       const fileStats = await fs.stat(filePath)
       const processingTime = Date.now() - processingStartTime
+      const fileName = path.basename(filePath)
 
-      // Create base document
+      // Create base document data
       const documentData = {
-        ...result.document,
-        originalFileName: path.basename(filePath),
+        title: result.document.title,
+        content: result.document.content,
+        type: result.document.type,
+        originalFileName: fileName,
         fileSize: fileStats.size,
         language: "arabic",
-        status: "published",
+        status: DocumentStatus.PUBLISHED,
         metadata: {
           extractedAt: new Date(),
           extractionMethod: "mammoth",
           confidence: result.warnings.length === 0 ? 0.9 : 0.7,
           processingTime,
         },
+        searchableText: `${result.document.title} ${result.document.content}`.toLowerCase(),
       }
 
-      const document = new DocumentModel(documentData)
-      await document.save()
+      // Find and update or create new document
+      const document = await DocumentModel.findOneAndUpdate({ originalFileName: fileName }, documentData, {
+        upsert: true,
+        new: true,
+        setDefaultsOnInsert: true,
+      }) as any
+
+      logger.info(`Saved/Updated base document: ${document.title} (${document.type})`)
+
+      // Remove old type-specific data if exists
+      await LegislationModel.deleteOne({ documentId: document._id })
+      await JudgmentModel.deleteOne({ documentId: document._id })
+      await FatwaModel.deleteOne({ documentId: document._id })
 
       // Save type-specific data
       const specificData = {
@@ -648,21 +815,36 @@ class DocumentParser {
       }
 
       switch (result.document.type) {
-        case DocumentType.LEGISLATION:
-          const legislation = new LegislationModel(specificData)
-          await legislation.save()
+        case DocumentType.LEGISLATION: {
+          await this.ensureLegislationIndexes()
+          const issued: Date = (specificData as any).issuanceDate
+          const dayStart = new Date(issued)
+          dayStart.setHours(0, 0, 0, 0)
+          const dayEnd = new Date(issued)
+          dayEnd.setHours(23, 59, 59, 999)
+          await LegislationModel.findOneAndUpdate(
+            { lawNumber: (specificData as any).lawNumber, issuanceDate: { $gte: dayStart, $lte: dayEnd } },
+            specificData,
+            { upsert: true, new: true, setDefaultsOnInsert: true }
+          )
+          logger.info(`Saved legislation data for: ${document.title}`)
           break
-        case DocumentType.JUDGMENT:
+        }
+        case DocumentType.JUDGMENT: {
           const judgment = new JudgmentModel(specificData)
           await judgment.save()
+          logger.info(`Saved judgment data for: ${document.title}`)
           break
-        case DocumentType.FATWA:
+        }
+        case DocumentType.FATWA: {
           const fatwa = new FatwaModel(specificData)
           await fatwa.save()
+          logger.info(`Saved fatwa data for: ${document.title}`)
           break
+        }
       }
 
-      logger.info(`Saved document: ${document.title} (${document.type})`)
+      logger.info(`Successfully saved/updated document: ${document.title} (${document.type})`)
     } catch (error) {
       logger.error("Error saving to database:", error)
       throw error
@@ -680,6 +862,292 @@ class DocumentParser {
     logger.info(`Failed: ${this.processingStats.failed}`)
     logger.info(`Skipped: ${this.processingStats.skipped}`)
     logger.info(`Total processing time: ${totalTime}ms`)
+  }
+
+  /**
+   * Extract issuing authority for legislation
+   */
+  private extractIssuingAuthority(content: string): string {
+    const patterns = [/رئيس الجمهورية/i, /مجلس النواب/i, /مجلس الشعب/i, /رئيس مجلس الوزراء/i]
+
+    for (const pattern of patterns) {
+      if (pattern.test(content)) {
+        return content.match(pattern)?.[0] || "رئيس الجمهورية"
+      }
+    }
+
+    return "رئيس الجمهورية"
+  }
+
+  /**
+   * Extract issued date from content
+   */
+  private extractIssuedDate(content: string): Date | null {
+    const patterns = [
+      /الصادر بتاريخ[:\s]*(\d{4})-(\d{2})-(\d{2})/,
+      /الصادر بتاريخ[:\s]*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+      /تاريخ[:\s]*(\d{4})-(\d{2})-(\d{2})/,
+      /تاريخ[:\s]*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+      /لسنة\s+(\d{4})/,
+    ]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        if (pattern.source.includes("-")) {
+          return new Date(Number.parseInt(match[1]), Number.parseInt(match[2]) - 1, Number.parseInt(match[3]))
+        } else if (pattern.source.includes("/")) {
+          return new Date(Number.parseInt(match[3]), Number.parseInt(match[2]) - 1, Number.parseInt(match[1]))
+        } else if (pattern.source.includes("لسنة")) {
+          return new Date(Number.parseInt(match[1]), 0, 1)
+        }
+      }
+    }
+
+    return null
+  }
+
+  /**
+   * Extract published date from content
+   */
+  private extractPublishedDate(content: string): Date | null {
+    const patterns = [
+      /نشر بتاريخ[:\s]*(\d{4})-(\d{2})-(\d{2})/,
+      /نشر بتاريخ[:\s]*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+      /الجريدة الرسمية.*?(\d{4})-(\d{2})-(\d{2})/,
+    ]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        if (pattern.source.includes("-")) {
+          return new Date(Number.parseInt(match[1]), Number.parseInt(match[2]) - 1, Number.parseInt(match[3]))
+        } else {
+          return new Date(Number.parseInt(match[3]), Number.parseInt(match[2]) - 1, Number.parseInt(match[1]))
+        }
+      }
+    }
+
+    return null
+  }
+
+  /**
+   * Extract effective date from content
+   */
+  private extractEffectiveDate(content: string): Date | null {
+    const patterns = [
+      /يعمل به.*?(\d{4})-(\d{2})-(\d{2})/,
+      /يعمل به.*?(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+      /إعتبارا من[:\s]*(\d{4})-(\d{2})-(\d{2})/,
+      /إعتبارا من[:\s]*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+    ]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        if (pattern.source.includes("-")) {
+          return new Date(Number.parseInt(match[1]), Number.parseInt(match[2]) - 1, Number.parseInt(match[3]))
+        } else {
+          return new Date(Number.parseInt(match[3]), Number.parseInt(match[2]) - 1, Number.parseInt(match[1]))
+        }
+      }
+    }
+
+    return null
+  }
+
+  /**
+   * Extract judgment date with improved patterns
+   */
+  private extractJudgmentDateImproved(content: string): Date | null {
+    const patterns = [
+      /تاريخ الجلسة[:\s]*(\d{4})-(\d{2})-(\d{2})/,
+      /تاريخ الجلسة[:\s]*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+      /الجلسة.*?(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+      /بتاريخ[:\s]*(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/,
+    ]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        if (pattern.source.includes("-")) {
+          return new Date(Number.parseInt(match[1]), Number.parseInt(match[2]) - 1, Number.parseInt(match[3]))
+        } else {
+          return new Date(Number.parseInt(match[3]), Number.parseInt(match[2]) - 1, Number.parseInt(match[1]))
+        }
+      }
+    }
+
+    return null
+  }
+
+  /**
+   * Extract case type from content
+   */
+  private extractCaseType(content: string): string {
+    const caseTypes = [
+      { pattern: /مدني/i, type: "مدني" },
+      { pattern: /جنائي/i, type: "جنائي" },
+      { pattern: /تجاري/i, type: "تجاري" },
+      { pattern: /إداري/i, type: "إداري" },
+      { pattern: /أحوال شخصية/i, type: "أحوال شخصية" },
+      { pattern: /عمالي/i, type: "عمالي" },
+      { pattern: /دستوري/i, type: "دستوري" },
+    ]
+
+    for (const { pattern, type } of caseTypes) {
+      if (pattern.test(content)) {
+        return type
+      }
+    }
+
+    return "مدني"
+  }
+
+  /**
+   * Extract subject from content
+   */
+  private extractSubject(content: string): string | null {
+    const patterns = [/بشأن[:\s]+([^\n.]+)/i, /موضوع[:\s]+([^\n.]+)/i, /الموضوع[:\s]+([^\n.]+)/i]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        return match[1].trim()
+      }
+    }
+
+    return null
+  }
+
+  /**
+   * Extract facts section with improved patterns
+   */
+  private extractFactsImproved(content: string): string {
+    const patterns = [
+      /الوقائع\s+(.*?)(?=\n\s*الحيثيات|المبادئ|الحكم|$)/is,
+      /وقائع الدعوى\s+(.*?)(?=\n\s*الحيثيات|المبادئ|الحكم|$)/is,
+      /حيث إن الوقائع\s+(.*?)(?=\n\s*الحيثيات|المبادئ|الحكم|$)/is,
+    ]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        return match[1].trim()
+      }
+    }
+
+    // If no specific section found, try to extract first few paragraphs
+    const firstParagraphs = content.split("\n\n").slice(0, 3).join("\n\n")
+    return firstParagraphs.substring(0, 500)
+  }
+
+  /**
+   * Extract reasoning section with improved patterns
+   */
+  private extractReasoningImproved(content: string): string {
+    const patterns = [
+      /الحيثيات\s+(.*?)(?=\n\s*المنطوق|الحكم|لذلك|$)/is,
+      /التسبيب\s+(.*?)(?=\n\s*المنطوق|الحكم|لذلك|$)/is,
+      /وحيث\s+(.*?)(?=\n\s*المنطوق|الحكم|لذلك|$)/is,
+    ]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        return match[1].trim()
+      }
+    }
+
+    return ""
+  }
+
+  /**
+   * Extract ruling section with improved patterns
+   */
+  private extractRulingImproved(content: string): string {
+    const patterns = [
+      /المنطوق\s+(.*?)$/is,
+      /الحكم\s+(.*?)$/is,
+      /لذلك\s+(.*?)$/is,
+      /حكمت المحكمة\s+(.*?)$/is,
+      /قررت المحكمة\s+(.*?)$/is,
+    ]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        return match[1].trim()
+      }
+    }
+
+    return ""
+  }
+
+  private mapCaseTypeToCourtType(caseType: string): 'مدني' | 'جنائي' | 'إداري' | 'دستوري' | 'عسكري' | 'أخرى' {
+    switch (caseType) {
+      case 'مدني':
+        return 'مدني'
+      case 'جنائي':
+        return 'جنائي'
+      case 'إداري':
+        return 'إداري'
+      case 'دستوري':
+        return 'دستوري'
+      default:
+        return 'أخرى'
+    }
+  }
+
+  private async ensureLegislationIndexes(): Promise<void> {
+    try {
+      // Drop legacy unique index if it exists
+      const indexes = await LegislationModel.collection.indexes()
+      const legacy = indexes.find((i: any) => i.name === 'lawNumber_1')
+      if (legacy) {
+        await LegislationModel.collection.dropIndex('lawNumber_1')
+      }
+      // Ensure latest indexes
+      await LegislationModel.syncIndexes()
+    } catch (e) {
+      // Best-effort; continue even if dropping fails (e.g., not found)
+    }
+  }
+
+  /**
+   * Extract question section with improved patterns
+   */
+  private extractQuestionImproved(content: string): string {
+    const patterns = [
+      /السؤال\s+(.*?)(?=\n\s*الجواب|الرأي|الإفتاء|$)/is,
+      /السائل\s+(.*?)(?=\n\s*الجواب|الرأي|الإفتاء|$)/is,
+      /موضوع الفتوى\s+(.*?)(?=\n\s*الجواب|الرأي|الإفتاء|$)/is,
+    ]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        return match[1].trim()
+      }
+    }
+
+    return ""
+  }
+
+  /**
+   * Extract answer section with improved patterns
+   */
+  private extractAnswerImproved(content: string): string {
+    const patterns = [/الجواب\s+(.*?)$/is, /الرأي\s+(.*?)$/is, /الإفتاء\s+(.*?)$/is, /الفتوى\s+(.*?)$/is]
+
+    for (const pattern of patterns) {
+      const match = content.match(pattern)
+      if (match) {
+        return match[1].trim()
+      }
+    }
+
+    return ""
   }
 }
 

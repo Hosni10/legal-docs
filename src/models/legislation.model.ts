@@ -154,7 +154,11 @@ const LegislationSchema = new Schema<ILegislation>(
 )
 
 // Compound indexes
-LegislationSchema.index({ lawNumber: 1 }, { unique: true })
+// Use compound unique index on lawNumber + issuance year to avoid conflicts across years
+LegislationSchema.index(
+  { lawNumber: 1, issuanceDate: 1 },
+  { unique: true, partialFilterExpression: { lawNumber: { $type: 'string' }, issuanceDate: { $type: 'date' } } }
+)
 LegislationSchema.index({ issuingAuthority: 1, lawType: 1 })
 LegislationSchema.index({ effectiveDate: -1, category: 1 })
 LegislationSchema.index({ issuanceDate: -1, lawType: 1 })
